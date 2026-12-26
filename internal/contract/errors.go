@@ -1,5 +1,11 @@
 package contract
 
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
 // ErrorCode is a stable machine-readable error code propagated across ops boundaries.
 type ErrorCode string
 
@@ -31,22 +37,58 @@ type OpsError struct {
 	Cause      error     `json:"-"`
 }
 
-// Error implements the error interface.
+// Error implements the error interface. The result is non-empty and always
+// contains Code and Message, plus any Service/ActionID/RunID/HTTPStatus context set.
 func (e *OpsError) Error() string {
-	panic("not implemented")
+	if e == nil {
+		return "<nil>"
+	}
+	var b strings.Builder
+	b.WriteString("ops error")
+	b.WriteString(" code=")
+	b.WriteString(string(e.Code))
+	b.WriteString(" message=")
+	b.WriteString(e.Message)
+	if e.Service != "" {
+		b.WriteString(" service=")
+		b.WriteString(e.Service)
+	}
+	if e.ActionID != "" {
+		b.WriteString(" action_id=")
+		b.WriteString(e.ActionID)
+	}
+	if e.RunID != "" {
+		b.WriteString(" run_id=")
+		b.WriteString(e.RunID)
+	}
+	if e.HTTPStatus != 0 {
+		b.WriteString(" http_status=")
+		b.WriteString(strconv.Itoa(e.HTTPStatus))
+	}
+	return b.String()
 }
 
 // Unwrap returns the underlying error cause for errors.Is / errors.As.
+// It is nil-safe on a nil receiver.
 func (e *OpsError) Unwrap() error {
-	panic("not implemented")
+	if e == nil {
+		return nil
+	}
+	return e.Cause
 }
 
 // NewError constructs an OpsError with the given code and message.
 func NewError(code ErrorCode, message string) *OpsError {
-	panic("not implemented")
+	return &OpsError{Code: code, Message: message}
 }
 
 // IsCode reports whether err wraps an *OpsError with the given ErrorCode.
+// The code of the outermost *OpsError in the chain wins; a deeper error with a
+// different code is shadowed and does not match.
 func IsCode(err error, code ErrorCode) bool {
-	panic("not implemented")
+	var opsErr *OpsError
+	if !errors.As(err, &opsErr) || opsErr == nil {
+		return false
+	}
+	return opsErr.Code == code
 }

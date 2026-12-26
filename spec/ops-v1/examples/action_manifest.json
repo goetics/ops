@@ -1,0 +1,20 @@
+{
+  "service": "doppelganger",
+  "actions": [
+    {
+      "id": "sync",
+      "description": "Run mirror sync now",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "human_gated": false,
+      "supports_logs": true
+    }
+  ]
+}

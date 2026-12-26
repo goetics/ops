@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ActionManifest",
+  "type": "object",
+  "required": [
+    "service",
+    "actions"
+  ],
+  "properties": {
+    "service": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params_schema": {
+            "type": "object"
+          },
+          "human_gated": {
+            "type": "boolean"
+          },
+          "supports_logs": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

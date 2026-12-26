@@ -2,7 +2,10 @@
 // validation rules, and typed error codes for the ops/v1 contract.
 package contract
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // RunState represents the closed lifecycle state of an ops/v1 run.
 type RunState string
@@ -18,22 +21,69 @@ const (
 
 // ParseRunState parses a wire run state string, failing closed on unknown values.
 func ParseRunState(raw string) (RunState, error) {
-	panic("not implemented")
+	switch RunState(raw) {
+	case StatePendingApproval:
+		return StatePendingApproval, nil
+	case StateQueued:
+		return StateQueued, nil
+	case StateRunning:
+		return StateRunning, nil
+	case StateSucceeded:
+		return StateSucceeded, nil
+	case StateFailed:
+		return StateFailed, nil
+	case StateCanceled:
+		return StateCanceled, nil
+	default:
+		return "", NewError(ErrInvalidBackendResponse, fmt.Sprintf("unknown run state %q", raw))
+	}
 }
 
 // IsValid reports whether s is a member of the closed RunState enum.
 func (s RunState) IsValid() bool {
-	panic("not implemented")
+	switch s {
+	case StatePendingApproval, StateQueued, StateRunning, StateSucceeded, StateFailed, StateCanceled:
+		return true
+	default:
+		return false
+	}
 }
 
 // IsTerminal reports whether s is a terminal run state (succeeded, failed, canceled).
 func (s RunState) IsTerminal() bool {
-	panic("not implemented")
+	switch s {
+	case StateSucceeded, StateFailed, StateCanceled:
+		return true
+	default:
+		return false
+	}
 }
 
 // CanTransitionTo reports whether transitioning from s to next is legal.
+// Invalid receivers, invalid targets, and self-transitions are always illegal;
+// terminal states accept no transition at all.
 func (s RunState) CanTransitionTo(next RunState) bool {
-	panic("not implemented")
+	if !s.IsValid() || !next.IsValid() || s == next {
+		return false
+	}
+	switch s {
+	case StatePendingApproval:
+		switch next {
+		case StateQueued, StateRunning, StateSucceeded, StateFailed, StateCanceled:
+			return true
+		}
+	case StateQueued:
+		switch next {
+		case StateRunning, StateSucceeded, StateFailed, StateCanceled:
+			return true
+		}
+	case StateRunning:
+		switch next {
+		case StateSucceeded, StateFailed, StateCanceled:
+			return true
+		}
+	}
+	return false
 }
 
 // ActionSpec describes a single operational action exposed by a service.

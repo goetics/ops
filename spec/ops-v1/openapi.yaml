@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: ops/v1 operational actions API
+  version: 1.0.0
+  description: |
+    Language-agnostic contract for exposing operational actions over plain REST JSON.
+    Owned services (for example doppelganger) implement these endpoints so agentic
+    callers can discover actions, trigger runs, poll status, and read logs without
+    importing any MCP SDK.
+  contact:
+    name: ops maintainers
+    url: https://example.com/ops
+servers:
+  - url: https://ops.example.ts.net
+security:
+  - bearerAuth: []
+paths:
+  "/ops/v1/actions":
+    get:
+      operationId: listActions
+      summary: Self-describing action manifest for the service
+      description: Returns the service name and the actions it exposes.
+      responses:
+        "200":
+          description: Action manifest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionManifest"
+        "401":
+          description: Missing or invalid bearer token
+        "500":
+          description: Backend error
+  "/ops/v1/actions/{action_id}/runs":
+    post:
+      operationId: triggerRun
+      summary: Trigger an action run
+      description: |
+        Triggers the action identified by action_id. Returns 202 Accepted for
+        asynchronous runs or 200 OK when the run completes synchronously.
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          description: Stable action identifier
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TriggerRequest"
+      responses:
+        "200":
+          description: Synchronous run completion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunStatus"
+        "202":
+          description: Run accepted and queued or pending approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunStatus"
+        "400":
+          description: Invalid request (unknown action, invalid params, bad identifier)
+        "401":
+          description: Missing or invalid bearer token
+        "404":
+          description: Unknown action
+        "500":
+          description: Backend error
+  "/ops/v1/runs/{run_id}":
+    get:
+      operationId: getRun
+      summary: Poll the status of a run
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          description: Stable run identifier
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+      responses:
+        "200":
+          description: Current run status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunStatus"
+        "401":
+          description: Missing or invalid bearer token
+        "404":
+          description: Unknown run
+        "500":
+          description: Backend error
+  "/ops/v1/runs/{run_id}/logs":
+    get:
+      operationId: getRunLogs
+      summary: Read a bounded tail of run logs
+      description: |
+        Returns the most recent log lines. Accepts either application/json or
+        text/plain; returns 404 or 501 when the service does not support logs.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          description: Stable run identifier
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        - name: tail
+          in: query
+          required: false
+          description: Number of log lines to return, bounded to 1..500
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Bounded log tail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunLogs"
+            text/plain:
+              schema:
+                type: string
+                description: Newline-delimited log lines, split and truncated to tail
+        "401":
+          description: Missing or invalid bearer token
+        "404":
+          description: Logs unsupported for this run or service
+        "501":
+          description: Logs unsupported by this service
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  schemas:
+    ActionSpec:
+      type: object
+      required:
+        - id
+        - description
+      properties:
+        id:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        description:
+          type: string
+          minLength: 1
+        params_schema:
+          type: object
+          description: JSON Schema (draft 2020-12 subset) describing accepted params
+        human_gated:
+          type: boolean
+          default: false
+        supports_logs:
+          type: boolean
+          default: false
+    ActionManifest:
+      type: object
+      required:
+        - service
+        - actions
+      properties:
+        service:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActionSpec"
+    TriggerRequest:
+      type: object
+      required:
+        - requested_by
+        - idempotency_key
+      properties:
+        params:
+          type: object
+        requested_by:
+          type: string
+        idempotency_key:
+          type: string
+    RunStatus:
+      type: object
+      required:
+        - run_id
+        - state
+      properties:
+        run_id:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        action_id:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        state:
+          type: string
+          enum:
+            - pending_approval
+            - queued
+            - running
+            - succeeded
+            - failed
+            - canceled
+        summary:
+          type: string
+        approve_url:
+          type:
+            - string
+            - "null"
+        started_at:
+          type: string
+        finished_at:
+          type: string
+    RunLogs:
+      type: object
+      required:
+        - run_id
+        - lines
+        - truncated
+      properties:
+        run_id:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+        lines:
+          type: array
+          items:
+            type: string
+        truncated:
+          type: boolean
