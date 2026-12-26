@@ -1,0 +1,63 @@
+# ops.example.toml — example configuration for the ops MCP server.
+#
+# Every secret is referenced strictly by environment variable name (*_env);
+# inline secrets are rejected at load time. Hosts are synthetic placeholders.
+
+[server]
+# stdio (default) for local agentic callers; http for remote deployments.
+transport = "stdio"
+# transport = "http"
+# listen_addr = "127.0.0.1:8080"   # default when transport = "http"
+# auth_token_env = "OPS_SERVER_TOKEN"
+# allow_unauthenticated = false
+shutdown_timeout_sec = 10
+
+[notify]
+url = "https://notify.example.ts.net"     # hermes-bridge webhook endpoint
+token_env = "OPS_NOTIFY_TOKEN"
+hmac_secret_env = "OPS_NOTIFY_HMAC_SECRET"
+max_concurrent_watches = 64
+max_watch_duration_sec = 1800
+poll_interval_sec = 5
+max_retries = 2
+
+[[backends]]
+name = "doppelganger"
+type = "ops_v1"
+url = "https://doppelganger.example.ts.net"
+token_env = "OPS_DOPPELGANGER_TOKEN"
+notify_on_complete = true
+timeout_sec = 15
+discovery_ttl_sec = 300
+
+[[backends]]
+name = "surgat-gate"
+type = "surgat"
+url = "https://surgat.example.ts.net"
+notify_on_complete = false
+# token_env omitted: authenticated at the Tailscale/Caddy network boundary.
+
+[[backends]]
+name = "renovate"
+type = "forgejo_dispatch"
+url = "https://forgejo.example.ts.net"
+token_env = "OPS_RENOVATE_TOKEN"
+
+[[backends.actions]]
+id = "renovate"
+description = "Trigger Renovate dependency updates"
+owner = "goetics"
+repo = "ops"
+workflow_id = "renovate.yml"
+default_ref = "main"
+
+[[backends]]
+name = "status-page"
+type = "webhook"
+url = "https://example.com"
+
+[[backends.actions]]
+id = "ping"
+description = "Ping the status page"
+method = "POST"
+path = "/ping"
