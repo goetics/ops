@@ -1,5 +1,10 @@
 .PHONY: check fmt lint test build
 
+GOCACHE ?= /tmp/go-build
+GOPATH ?= /tmp/go
+export GOCACHE
+export GOPATH
+
 check:
 	@test -f README.md && test -f LICENSE && test -f AGENTS.md && test -f .gitignore
 	@! grep -En '\[If this repo|\[e\.g\.,' AGENTS.md README.md
