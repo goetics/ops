@@ -24,11 +24,12 @@ Adopt **Option 2**:
 ## Invariant Impact
 
 - Owned apps never import an MCP SDK; only `ops` speaks MCP.
-- `surgat` adapter is strictly read/queue-only (`GET /api/config/public`, `POST /api/jobs`, `GET /api/jobs/{id}`), never calls `/approve` or `/cancel`, and forbids `notify_on_complete = true` to prevent duplicate `hermes-bridge` notifications.
-- All bearer tokens and HMAC secrets are loaded exclusively from environment variables referenced by name in config, never stored inline and never logged or returned in MCP responses.
+- `surgat` adapter is strictly read/queue-only (`GET /api/config/public`, `POST /api/jobs`, `GET /api/jobs/{id}`), never calls `/approve` or `/cancel`, and lazily resolves `origin` (or falls back to base `url`) so `approve_url` is non-empty even on cold triggers.
+- `notify_on_complete = true` is allowed only on polling-capable `ops_v1` backends in v1 (rejected at config load on `surgat`, `forgejo_dispatch`, and `webhook` backends).
+- All bearer tokens and HMAC secrets are loaded exclusively from environment variables referenced by name in config (optional on `surgat`/`ops_v1`/`webhook`, required on `forgejo_dispatch`), never stored inline and never logged or returned in MCP responses.
 
 ## Falsification Test
 
-- Config validation test rejects any `surgat` backend with `notify_on_complete = true`.
+- Config validation test rejects `notify_on_complete = true` on `surgat`, `forgejo_dispatch`, and `webhook` backends, and allows omitted `token_env` on `surgat`/`ops_v1`/`webhook`.
 - HTTP spy test against a fake `surgat` server fails if `ops` ever issues a request to `/approve`, `/cancel`, or `/api/webauthn/*`.
 - End-to-end contract test validates every `ops/v1` fixture against `spec/ops-v1/` JSON Schemas.
