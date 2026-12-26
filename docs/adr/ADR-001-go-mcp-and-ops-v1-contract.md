@@ -19,7 +19,7 @@ Owned operational services (`doppelganger`, future internal tools), human-gated 
 Adopt **Option 2**:
 
 - Publish `ops/v1` as a language-agnostic OpenAPI 3.1 + JSON Schema contract (`spec/ops-v1/`) implemented in ~40 lines of plain REST JSON by any owned app regardless of language.
-- Implement the `ops` MCP server as a single static **Go** binary (`cmd/ops`) supporting both `stdio` and `Streamable HTTP` transports, with pluggable backend adapters (`ops_v1`, `surgat`, `webhook`, `forgejo_dispatch`) and an optional per-backend outbound `hermes-bridge` completion/failure webhook notifier.
+- Implement the `ops` MCP server as a single static **Go 1.27** binary (`cmd/ops`, `go 1.27` in `go.mod`, `golang:1.27` in `Dockerfile` and CI) supporting both `stdio` and `Streamable HTTP` transports, with pluggable backend adapters (`ops_v1`, `surgat`, `webhook`, `forgejo_dispatch`) and an optional per-backend outbound `hermes-bridge` completion/failure webhook notifier.
 
 ## Invariant Impact
 
