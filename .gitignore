@@ -1,0 +1,25 @@
+# Local state, secrets, and build artifacts (root-anchored)
+/.state/
+/data/
+/artifacts/
+/bin/
+/coverage.out
+.env
+.env.*
+
+# Go build & test artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
