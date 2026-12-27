@@ -1,4 +1,10 @@
-# ops
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ops-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/ops-lockup-light.svg">
+    <img alt="ops" src="assets/ops-lockup-light.svg" width="240">
+  </picture>
+</p>
 
 **Status:** `experimental`
 
