@@ -29,4 +29,4 @@ test:
 
 build:
 	@mkdir -p bin
-	@go build -trimpath -o bin/ops ./cmd/ops
+	@CGO_ENABLED=0 go build -trimpath -o bin/ops ./cmd/ops
