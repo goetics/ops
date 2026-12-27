@@ -18,6 +18,7 @@ type BackendType string
 
 const (
 	BackendOpsV1           BackendType = "ops_v1"
+	BackendCorral          BackendType = "corral"
 	BackendSurgat          BackendType = "surgat"
 	BackendWebhook         BackendType = "webhook"
 	BackendForgejoDispatch BackendType = "forgejo_dispatch"
@@ -75,8 +76,16 @@ type BackendConfig struct {
 	Actions          []StaticActionConfig `toml:"actions"`
 }
 
-// StaticActionConfig declares an action for non-discoverable adapters
-// (webhook and forgejo_dispatch).
+// CorralJobSpec describes a follow-up job in a corral action.
+type CorralJobSpec struct {
+	Kind     string         `toml:"kind"`
+	Key      string         `toml:"key"`
+	Needs    []string       `toml:"needs"`
+	Priority *int           `toml:"priority"`
+	Args     map[string]any `toml:"args"`
+}
+
+// StaticActionConfig declares an action for statically configured adapters.
 type StaticActionConfig struct {
 	ID            string            `toml:"id"`
 	Description   string            `toml:"description"`
@@ -88,6 +97,12 @@ type StaticActionConfig struct {
 	Repo          string            `toml:"repo"`
 	WorkflowID    string            `toml:"workflow_id"`
 	DefaultRef    string            `toml:"default_ref"`
+	Kind          string            `toml:"kind"`
+	Key           string            `toml:"key"`
+	Needs         []string          `toml:"needs"`
+	Priority      *int              `toml:"priority"`
+	Args          map[string]any    `toml:"args"`
+	Then          []CorralJobSpec   `toml:"then"`
 }
 
 // ResolvedSecrets holds secret values loaded exclusively from environment variables.
@@ -343,6 +358,16 @@ func validateStaticAction(a *StaticActionConfig, kind BackendType) error {
 		}
 	}
 	switch kind {
+	case BackendCorral:
+		if err := validateCorralJob(a.ID, &a.Kind, &a.Key, a.Priority); err != nil {
+			return err
+		}
+		for i := range a.Then {
+			job := &a.Then[i]
+			if err := validateCorralJob(fmt.Sprintf("%s then[%d]", a.ID, i), &job.Kind, &job.Key, job.Priority); err != nil {
+				return err
+			}
+		}
 	case BackendWebhook:
 		if a.Method == "" {
 			a.Method = defaultActionMethod
@@ -358,9 +383,23 @@ func validateStaticAction(a *StaticActionConfig, kind BackendType) error {
 	return nil
 }
 
+func validateCorralJob(name string, kind, key *string, priority *int) error {
+	*kind = strings.TrimSpace(*kind)
+	if *kind == "" {
+		return invalidConfig("action %q: kind must not be empty", name)
+	}
+	if *key == "" {
+		*key = *kind
+	}
+	if priority != nil && (*priority < 0 || *priority > 9) {
+		return invalidConfig("action %q: priority must be between 0 and 9", name)
+	}
+	return nil
+}
+
 // Parse decodes and validates raw TOML bytes using getenv to resolve *_env secrets.
 // Rejects unknown/inline secret keys, invalid URLs, duplicate backend names,
-// notify_on_complete=true on non-ops_v1 backends, missing token_env on forgejo_dispatch,
+// notify_on_complete=true outside ops_v1 and corral, missing token_env on forgejo_dispatch or corral,
 // and non-loopback HTTP bind without auth_token_env (unless allow_unauthenticated=true).
 func Parse(data []byte, getenv func(string) string) (*Config, *ResolvedSecrets, error) {
 	var cfg Config
@@ -450,7 +489,7 @@ func Parse(data []byte, getenv func(string) string) (*Config, *ResolvedSecrets, 
 		}
 		seen[b.Name] = true
 		switch b.Type {
-		case BackendOpsV1, BackendSurgat, BackendWebhook, BackendForgejoDispatch:
+		case BackendOpsV1, BackendCorral, BackendSurgat, BackendWebhook, BackendForgejoDispatch:
 		default:
 			return nil, nil, invalidConfig("backend %q: unknown type %q", b.Name, string(b.Type))
 		}
@@ -466,15 +505,15 @@ func Parse(data []byte, getenv func(string) string) (*Config, *ResolvedSecrets, 
 			return nil, nil, err
 		}
 		if b.NotifyOnComplete {
-			if b.Type != BackendOpsV1 {
-				return nil, nil, invalidConfig("backend %q: notify_on_complete is only allowed on ops_v1 backends", b.Name)
+			if b.Type != BackendOpsV1 && b.Type != BackendCorral {
+				return nil, nil, invalidConfig("backend %q: notify_on_complete is only allowed on ops_v1 and corral backends", b.Name)
 			}
 			if cfg.Notify.URL == "" {
 				return nil, nil, invalidConfig("backend %q: notify_on_complete requires notify.url", b.Name)
 			}
 		}
-		if b.Type == BackendForgejoDispatch && b.TokenEnv == "" {
-			return nil, nil, invalidConfig("backend %q: token_env is required on forgejo_dispatch", b.Name)
+		if (b.Type == BackendForgejoDispatch || b.Type == BackendCorral) && strings.TrimSpace(b.TokenEnv) == "" {
+			return nil, nil, invalidConfig("backend %q: token_env is required on %s", b.Name, b.Type)
 		}
 		if b.TokenEnv != "" {
 			tok, err := resolveEnvOnce(getenv, b.TokenEnv, fmt.Sprintf("backend %q token_env", b.Name))
@@ -483,14 +522,20 @@ func Parse(data []byte, getenv func(string) string) (*Config, *ResolvedSecrets, 
 			}
 			secrets.BackendTokens[b.Name] = tok
 		}
-		if b.Type == BackendWebhook || b.Type == BackendForgejoDispatch {
+		if b.Type == BackendWebhook || b.Type == BackendForgejoDispatch || b.Type == BackendCorral {
 			if len(b.Actions) == 0 {
 				return nil, nil, invalidConfig("backend %q: at least one action is required", b.Name)
 			}
+			actionIDs := make(map[string]bool, len(b.Actions))
 			for j := range b.Actions {
-				if err := validateStaticAction(&b.Actions[j], b.Type); err != nil {
+				a := &b.Actions[j]
+				if err := validateStaticAction(a, b.Type); err != nil {
 					return nil, nil, err
 				}
+				if actionIDs[a.ID] {
+					return nil, nil, invalidConfig("backend %q: duplicate action ID %q", b.Name, a.ID)
+				}
+				actionIDs[a.ID] = true
 			}
 		}
 	}

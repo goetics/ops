@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/goetics/ops/internal/backend"
+	"github.com/goetics/ops/internal/backend/corral"
 	"github.com/goetics/ops/internal/backend/opsv1"
 	"github.com/goetics/ops/internal/backend/surgat"
 	"github.com/goetics/ops/internal/backend/webhook"
@@ -165,6 +166,8 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		switch bc.Type {
 		case config.BackendOpsV1:
 			b, berr = opsv1.New(bc, token, nil)
+		case config.BackendCorral:
+			b, berr = corral.New(bc, token, nil)
 		case config.BackendSurgat:
 			b, berr = surgat.New(bc, token, nil)
 		case config.BackendWebhook:

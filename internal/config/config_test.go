@@ -33,6 +33,12 @@ type = "forgejo_dispatch"
 url = "https://example.com"
 token_env = "FORGE_TOKEN"
 `
+	corral = `[[backends]]
+name = "queue"
+type = "corral"
+url = "https://example.com"
+token_env = "BUILD_TOKEN"
+`
 	action = `[[backends.actions]]
 id = "run"
 description = "Run job"
@@ -197,6 +203,61 @@ func TestURLs(t *testing.T) {
 		invalid(t, strings.Replace(ops, "https://example.com/ops", url, 1))
 	}
 	parse(t, strings.Replace(notify, "http:", "https:", 1)+strings.Replace(ops, "https:", "http:", 1))
+}
+
+func TestCorralConfig(t *testing.T) {
+	cfg, secrets := parse(t, notify+corral+"notify_on_complete = true\n"+action+`kind = " build "
+needs = ["source"]
+priority = 0
+args = { branch = "main" }
+[[backends.actions.then]]
+kind = "test"
+priority = 9
+needs = ["build"]
+args = { suite = "unit" }
+[[backends.actions.then]]
+kind = "publish"
+key = "release"
+`)
+	b := cfg.Backends[0]
+	if b.Type != config.BackendCorral || !b.NotifyOnComplete {
+		t.Fatal("corral notifications not enabled")
+	}
+	if secrets.BackendTokens[b.Name] != "build-value" || !slices.Contains(secrets.Values(), "build-value") {
+		t.Fatal("corral token missing from resolved secrets")
+	}
+	a := b.Actions[0]
+	if a.Kind != "build" || a.Key != "build" || !slices.Equal(a.Needs, []string{"source"}) ||
+		a.Priority == nil || *a.Priority != 0 || a.Args["branch"] != "main" {
+		t.Fatalf("unexpected root job %+v", a)
+	}
+	if len(a.Then) != 2 || a.Then[1].Key != "release" {
+		t.Fatalf("unexpected chain %+v", a.Then)
+	}
+	next := a.Then[0]
+	if next.Kind != "test" || next.Key != "test" || !slices.Equal(next.Needs, []string{"build"}) ||
+		next.Priority == nil || *next.Priority != 9 || next.Args["suite"] != "unit" {
+		t.Fatalf("unexpected follow-up %+v", next)
+	}
+}
+
+func TestInvalidCorralConfig(t *testing.T) {
+	const root = action + "kind = \"build\"\n"
+	const then = "[[backends.actions.then]]\n"
+	for name, data := range map[string]string{
+		"missing token_env":     strings.Replace(corral, "token_env = \"BUILD_TOKEN\"\n", "", 1) + root,
+		"unresolved token":      strings.Replace(corral, "BUILD_TOKEN", "MISSING", 1) + root,
+		"empty actions":         corral,
+		"empty kind":            corral + action + "kind = \"  \"\n",
+		"negative priority":     corral + root + "priority = -1\n",
+		"high priority":         corral + root + "priority = 10\n",
+		"empty then.kind":       corral + root + then + "kind = \"\"\n",
+		"invalid then.priority": corral + root + then + "kind = \"test\"\npriority = 10\n",
+		"duplicate action":      corral + root + root,
+		"missing notify.url":    corral + "notify_on_complete = true\n" + root,
+	} {
+		t.Run(name, func(t *testing.T) { invalid(t, data) })
+	}
 }
 
 func TestNotifyOnComplete(t *testing.T) {
