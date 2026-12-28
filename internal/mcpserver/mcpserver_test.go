@@ -1,7 +1,9 @@
 package mcpserver_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/goetics/ops/assets"
 	"github.com/goetics/ops/internal/backend"
 	"github.com/goetics/ops/internal/config"
 	"github.com/goetics/ops/internal/contract"
@@ -262,4 +265,88 @@ func TestStreamableHTTP(t *testing.T) {
 		return
 	}
 	t.Fatal("bearer-authenticated MCP connection failed on both routes")
+}
+
+func TestIcons(t *testing.T) {
+	if len(assets.Icon256PNG) == 0 || len(assets.Icon256PNG) > 10*1024 {
+		t.Fatalf("ops-icon-256.png size %d out of bounds (1..10240)", len(assets.Icon256PNG))
+	}
+	s := newServer(t, &fakeBackend{})
+	host := httptest.NewServer(s.HTTPHandler(secret))
+	defer host.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Static icon routes must work unauthenticated for GET and HEAD, and reject POST with 405.
+	routes := []struct {
+		path string
+		body []byte
+		ct   string
+	}{
+		{"/favicon.ico", assets.FaviconICO, "image/x-icon"},
+		{"/favicon.svg", assets.FaviconSVG, "image/svg+xml"},
+		{"/apple-touch-icon.png", assets.Icon256PNG, "image/png"},
+	}
+	for _, tc := range routes {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, host.URL+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := host.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != tc.ct || !bytes.Equal(got, tc.body) {
+			t.Fatalf("GET %s: status=%d ct=%q len=%d", tc.path, resp.StatusCode, resp.Header.Get("Content-Type"), len(got))
+		}
+
+		hreq, _ := http.NewRequestWithContext(ctx, http.MethodHead, host.URL+tc.path, nil)
+		hresp, err := host.Client().Do(hreq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hbody, _ := io.ReadAll(hresp.Body)
+		hresp.Body.Close()
+		if hresp.StatusCode != http.StatusOK || len(hbody) != 0 {
+			t.Fatalf("HEAD %s: status=%d len=%d", tc.path, hresp.StatusCode, len(hbody))
+		}
+
+		preq, _ := http.NewRequestWithContext(ctx, http.MethodPost, host.URL+tc.path, nil)
+		presp, err := host.Client().Do(preq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		presp.Body.Close()
+		if presp.StatusCode != http.StatusMethodNotAllowed || presp.Header.Get("Allow") != "GET, HEAD" {
+			t.Fatalf("POST %s: status=%d allow=%q", tc.path, presp.StatusCode, presp.Header.Get("Allow"))
+		}
+	}
+
+	// MCP initialize must expose the embedded 256x256 PNG icon in ServerInfo.Icons.
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := s.MCPServer().Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	initRes := session.InitializeResult()
+	if initRes == nil || initRes.ServerInfo == nil || len(initRes.ServerInfo.Icons) == 0 {
+		t.Fatalf("missing ServerInfo.Icons in initialize result: %+v", initRes)
+	}
+	ic := initRes.ServerInfo.Icons[0]
+	const prefix = "data:image/png;base64,"
+	if ic.MIMEType != "image/png" || !slices.Equal(ic.Sizes, []string{"256x256"}) || !strings.HasPrefix(ic.Source, prefix) {
+		t.Fatalf("unexpected MCP icon metadata: %+v", ic)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(ic.Source, prefix))
+	if err != nil || !bytes.Equal(decoded, assets.Icon256PNG) {
+		t.Fatalf("decoded MCP icon mismatch: err=%v len=%d", err, len(decoded))
+	}
 }

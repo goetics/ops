@@ -6,6 +6,7 @@ package mcpserver
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/goetics/ops/assets"
 	"github.com/goetics/ops/internal/backend"
 	"github.com/goetics/ops/internal/contract"
 	"github.com/goetics/ops/internal/notify"
@@ -86,7 +88,11 @@ func New(opts Options) (*Server, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "ops", Version: version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{
+		Name:    "ops",
+		Version: version,
+		Icons:   serverIcons(),
+	}, nil)
 	s := &Server{mcp: srv, registry: opts.Registry, watcher: opts.Watcher, scrubber: scrubber, logger: logger}
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -122,10 +128,37 @@ func (s *Server) RunStdio(ctx context.Context) error {
 	return s.mcp.Run(ctx, &mcp.StdioTransport{})
 }
 
+// serverIcons returns the embedded 256x256 PNG icon as a data URI so MCP clients
+// on both stdio and Streamable HTTP transports receive the ops icon.
+func serverIcons() []mcp.Icon {
+	if len(assets.Icon256PNG) == 0 {
+		return nil
+	}
+	return []mcp.Icon{
+		{
+			Source:   "data:image/png;base64," + base64.StdEncoding.EncodeToString(assets.Icon256PNG),
+			MIMEType: "image/png",
+			Sizes:    []string{"256x256"},
+		},
+	}
+}
+
+type iconAsset struct {
+	body        []byte
+	contentType string
+}
+
+var iconRoutes = map[string]iconAsset{
+	"/favicon.ico":          {body: assets.FaviconICO, contentType: "image/x-icon"},
+	"/favicon.svg":          {body: assets.FaviconSVG, contentType: "image/svg+xml"},
+	"/apple-touch-icon.png": {body: assets.Icon256PNG, contentType: "image/png"},
+}
+
 // HTTPHandler returns an http.Handler serving Streamable HTTP MCP requests.
 // If authToken != "", requests MUST carry a matching Authorization: Bearer <token>
 // verified in constant time (returning 401 Unauthorized on mismatch/absence).
-// Exposes GET /healthz without auth.
+// Exposes GET /healthz and static icon routes (/favicon.ico, /favicon.svg,
+// /apple-touch-icon.png) without auth.
 func (s *Server) HTTPHandler(authToken string) http.Handler {
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp }, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +166,20 @@ func (s *Server) HTTPHandler(authToken string) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = io.WriteString(w, `{"status":"ok"}`)
+			return
+		}
+		if icon, ok := iconRoutes[r.URL.Path]; ok {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Content-Type", icon.contentType)
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.WriteHeader(http.StatusOK)
+			if r.Method == http.MethodGet {
+				_, _ = w.Write(icon.body)
+			}
 			return
 		}
 		if authToken != "" {
